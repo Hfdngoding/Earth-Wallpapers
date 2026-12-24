@@ -9,12 +9,10 @@
 html,body{margin:0;height:100%;overflow:hidden;background:#000}
 canvas{display:block;width:100vw;height:100vh;height:100dvh;touch-action:none}
 p{position:fixed;left:16px;right:16px;bottom:24px;color:#fff;font:14px system-ui,sans-serif;text-align:center}
-small{position:fixed;right:8px;bottom:calc(4px + env(safe-area-inset-bottom));color:#fff;opacity:.3;font:9px system-ui,sans-serif;pointer-events:none}
 </style>
 </head>
 <body>
 <canvas id="c" aria-label="Bumi dengan siang dan malam sesuai waktu nyata"></canvas>
-<small>Awan: contains modified EUMETSAT data</small>
 <p id="m" role="status">Memuat bumi…</p>
 <script>
 const c=document.getElementById('c'),msg=document.getElementById('m');
@@ -105,9 +103,16 @@ function sunDir(date){
  return vec(dec,-15*(h-12+eot/60));
 }
 const q=new URLSearchParams(location.search);
-let globe=q.get('mode')==='globe';
+const globe=q.get('mode')!=='orbit';
 // Titik pandang awal: Indonesia. Ubah lewat ?lat=..&lon=..
-let lat=+(q.get('lat')??-5),lon=+(q.get('lon')??112);
+const lat=+(q.get('lat')??-5),lon=+(q.get('lon')??112);
+// Kutub utara ekliptika dalam koordinat bumi saat ini. Dipakai sebagai arah "atas",
+// sehingga sumbu bumi tampak miring sesuai posisi sebenarnya.
+function eclipticPole(date){
+ const d=(date-Date.UTC(2000,0,1,12))/864e5;
+ const gmst=(280.46061837+360.98564736629*d)%360;
+ return vec(66.56,270-gmst);
+}
 async function main(){
  if(!gl){msg.textContent='Perangkat ini belum mendukung WebGL2. Coba Chrome versi terbaru.';return}
  const prog=gl.createProgram();
@@ -162,7 +167,12 @@ async function main(){
   const fw=mix(N,-Math.cos(tilt),north,Math.sin(tilt));
   let up=mix(north,Math.cos(tilt),N,Math.sin(tilt));
   let rt=[fw[1]*up[2]-fw[2]*up[1],fw[2]*up[0]-fw[0]*up[2],fw[0]*up[1]-fw[1]*up[0]];
-  const roll=globe?0:-.2,cr=Math.cos(roll),sr=Math.sin(roll);
+  let roll=-.2;
+  if(globe){
+   const e=eclipticPole(now),dot=a=>a[0]*e[0]+a[1]*e[1]+a[2]*e[2];
+   roll=Math.atan2(-dot(rt),dot(up));
+  }
+  const cr=Math.cos(roll),sr=Math.sin(roll);
   [rt,up]=[mix(rt,cr,up,sr),mix(up,cr,rt,-sr)];
   gl.uniform2f(U('res'),w,h);gl.uniform1f(U('fov'),fov);
   gl.uniform3fv(U('eye'),N.map(v=>v*D));gl.uniform3fv(U('fw'),fw);
@@ -172,19 +182,6 @@ async function main(){
  let queued=false;
  setInterval(()=>liveClouds().then(i=>{upload('cloudT',3,i);draw()}).catch(()=>{}),18e5);
  const redraw=()=>{if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;draw()})}};
- let p=null,lastTap=0;
- c.onpointerdown=e=>{
-  p=[e.clientX,e.clientY];
-  if(e.timeStamp-lastTap<300){globe=!globe;redraw()}
-  lastTap=e.timeStamp;
- };
- c.onpointermove=e=>{
-  if(!p)return;
-  lon-=(e.clientX-p[0])*.25;
-  lat=Math.max(-60,Math.min(60,lat+(e.clientY-p[1])*.2));
-  p=[e.clientX,e.clientY];redraw();
- };
- c.onpointerup=c.onpointercancel=()=>p=null;
  addEventListener('resize',redraw);
  document.addEventListener('visibilitychange',redraw);
  setInterval(()=>{if(!document.hidden)redraw()},1000); // hemat baterai
