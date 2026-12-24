@@ -85,9 +85,9 @@ const THREE='https://raw.githubusercontent.com/mrdoob/three.js/r149/examples/tex
 const LIVE='https://clouds.matteason.co.uk/images/';
 // NASA Blue Marble (siang), NASA Black Marble 2016 (malam), peta laut
 const MAPS={
- dayT:['textures/blue-marble.jpg'],
- nightT:['textures/black-marble.jpg'],
- waterT:['textures/earth_specular_2048.jpg',THREE+'earth_specular_2048.jpg']};
+ dayT:['textures/blue-marble.jpg','blue-marble.jpg'],
+ nightT:['textures/black-marble.jpg','black-marble.jpg'],
+ waterT:['textures/earth_specular_2048.jpg','earth_specular_2048.jpg',THREE+'earth_specular_2048.jpg']};
 const load=src=>new Promise((ok,no)=>{const i=new Image();i.crossOrigin='anonymous';i.onload=()=>ok(i);i.onerror=no;i.src=src});
 async function first(list){
  for(const s of list){try{return await load(s)}catch(e){}}
@@ -146,7 +146,7 @@ async function main(){
  // Awan real-time (diperbarui sumbernya tiap 3 jam), cadangan lokal bila offline
  const size=cap>=8192?'8192x4096':'4096x2048';
  const liveClouds=()=>load(LIVE+size+'/clouds.jpg?t='+Math.floor(Date.now()/108e5));
- upload('cloudT',3,await liveClouds().catch(()=>load('textures/earth_clouds.jpg')));
+ upload('cloudT',3,await liveClouds().catch(()=>first(['textures/earth_clouds.jpg','earth_clouds.jpg'])));
  msg.remove();
  function draw(){
   const k=Math.min(devicePixelRatio||1,3840/Math.max(c.clientWidth,c.clientHeight));
@@ -190,7 +190,7 @@ async function main(){
  setInterval(()=>{if(!document.hidden)redraw()},1000); // hemat baterai
  redraw();
 }
-main().catch(e=>{console.error(e);msg.textContent='Bumi gagal dimuat. Periksa folder textures dan koneksi, lalu muat ulang.'});
+main().catch(e=>{console.error(e);msg.textContent='Bumi gagal dimuat: '+e.message+'. Periksa file itu dan koneksi, lalu muat ulang.'});
 </script>
 </body>
 </html>
