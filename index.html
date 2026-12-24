@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#000000">
+<title>Bumi Real-Time</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000}
+canvas{display:block;width:100vw;height:100vh;height:100dvh;touch-action:none}
+p{position:fixed;left:16px;right:16px;bottom:24px;color:#fff;font:14px system-ui,sans-serif;text-align:center}
+small{position:fixed;right:8px;bottom:calc(4px + env(safe-area-inset-bottom));color:#fff;opacity:.3;font:9px system-ui,sans-serif;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Bumi dengan siang dan malam sesuai waktu nyata"></canvas>
+<small>Awan: contains modified EUMETSAT data</small>
+<p id="m" role="status">Memuat bumi…</p>
+<script>
+const c=document.getElementById('c'),msg=document.getElementById('m');
+const gl=c.getContext('webgl2',{antialias:false,powerPreference:'low-power'});
+const VS=`#version 300 es
+void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}`;
+const FS=`#version 300 es
+precision highp float;
+uniform vec2 res;uniform vec3 eye,fw,rt,up,sun;uniform float fov;
+uniform sampler2D dayT,nightT,cloudT,waterT;out vec4 o;
+const float PI=3.14159265;
+float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+vec2 uvOf(vec3 n){
+ float u=atan(n.x,n.z)/(2.*PI)+.5,u2=fract(u+.5)-.5;
+ if(fwidth(u2)<fwidth(u)-1e-4)u=u2;
+ return vec2(u,.5-asin(clamp(n.y,-1.,1.))/PI);
+}
+float cloud(vec2 uv){return smoothstep(.08,.85,texture(cloudT,uv).r);}
+void main(){
+ vec2 p=(gl_FragCoord.xy*2.-res)/res.y*fov;
+ vec3 d=normalize(fw+rt*p.x+up*p.y);
+ float b=dot(eye,d),h=b*b-dot(eye,eye)+1.;
+ vec3 near=eye-d*b;float r=length(near);
+ float t=-b-sqrt(max(h,0.));
+ vec3 n=normalize(eye+d*t);
+ vec2 uv=uvOf(n);
+ // warna permukaan (dihitung untuk semua piksel agar turunan UV stabil)
+ vec3 day=pow(texture(dayT,uv).rgb,vec3(2.2));
+ vec3 night=pow(texture(nightT,uv).rgb,vec3(2.2));
+ float water=texture(waterT,uv).r;
+ float cl=cloud(uv);
+ vec3 sl=sun-n*dot(sun,n);
+ vec2 off=vec2(dot(sl,normalize(vec3(n.z,0,-n.x)))/6.28,-sl.y/3.14)*.006;
+ float shade=cloud(uv+off);
+ vec3 col=vec3(0);
+ if(h>0.&&b<0.){
+  float mu=dot(n,sun),lit=smoothstep(-.08,.25,mu),diff=max(mu,0.);
+  vec3 dusk=mix(vec3(1.,.42,.16),vec3(1.),smoothstep(0.,.35,mu));
+  vec3 surf=mix(day,day*vec3(.55,.75,1.1),water);
+  surf*=(diff*1.5+.015*lit)*dusk*(1.-shade*.45);
+  // kilau matahari di laut dengan riak halus
+  vec3 wave=vec3(sin(n.y*900.+n.z*430.),sin(n.z*800.+n.x*510.),sin(n.x*850.+n.y*470.));
+  vec3 wn=normalize(n+wave*.0006);
+  float s=max(dot(reflect(-sun,wn),-d),0.);
+  surf+=day*vec3(.05,.08,.14)*(1.-lit); // cahaya bulan tipis
+  surf+=water*(1.-cl)*lit*dusk*(pow(s,220.)*1.6+pow(s,24.)*.28);
+  float dark=1.-smoothstep(-.15,.08,mu);
+  float lamp=pow(max(night.r-.008,0.),.8);
+  surf+=vec3(5.,3.2,1.3)*lamp*dark*(1.-cl*.8);
+  col=mix(surf,dusk*(diff*1.15+.012*lit),cl*.9);
+  float rim=pow(1.-max(dot(n,-d),0.),3.);
+  col=mix(col,vec3(.18,.4,.95)*(lit*.9+.004),rim*.85);
+ }else{
+  vec2 g=floor(gl_FragCoord.xy/2.);
+  col=vec3(step(.9990,hash(g))*hash(g+7.)*.35);
+ }
+ // atmosfer di tepi planet
+ if(b<0.){
+  float a=r-1.,mu=dot(normalize(near),sun);
+  float glow=a>0.?exp(-a/.012):exp(a/.004);
+  vec3 ac=mix(vec3(1.,.35,.12),vec3(.16,.45,1.),smoothstep(-.02,.28,mu));
+  col+=ac*glow*smoothstep(-.2,.2,mu)*.9;
+ }
+ col=1.-exp(-col*1.35);
+ o=vec4(pow(col,vec3(1./2.2))+(hash(gl_FragCoord.xy)-.5)/255.,1);
+}`;
+const THREE='https://raw.githubusercontent.com/mrdoob/three.js/r149/examples/textures/planets/';
+const LIVE='https://clouds.matteason.co.uk/images/';
+// NASA Blue Marble (siang), NASA Black Marble 2016 (malam), peta laut
+const MAPS={
+ dayT:['textures/blue-marble.jpg'],
+ nightT:['textures/black-marble.jpg'],
+ waterT:['textures/earth_specular_2048.jpg',THREE+'earth_specular_2048.jpg']};
+const load=src=>new Promise((ok,no)=>{const i=new Image();i.crossOrigin='anonymous';i.onload=()=>ok(i);i.onerror=no;i.src=src});
+async function first(list){
+ for(const s of list){try{return await load(s)}catch(e){}}
+ throw new Error(list[0]);
+}
+const rad=Math.PI/180;
+const vec=(la,lo)=>[Math.cos(la*rad)*Math.sin(lo*rad),Math.sin(la*rad),Math.cos(la*rad)*Math.cos(lo*rad)];
+const mix=(a,x,b,y)=>a.map((v,i)=>v*x+b[i]*y);
+function sunDir(date){
+ const n=(date-Date.UTC(date.getUTCFullYear(),0,0))/864e5;
+ const B=2*Math.PI*(n-81)/364;
+ const eot=9.87*Math.sin(2*B)-7.53*Math.cos(B)-1.5*Math.sin(B); // menit
+ const dec=-23.44*Math.cos(2*Math.PI*(n+10)/365);
+ const h=date.getUTCHours()+date.getUTCMinutes()/60+date.getUTCSeconds()/3600;
+ return vec(dec,-15*(h-12+eot/60));
+}
+const q=new URLSearchParams(location.search);
+let globe=q.get('mode')==='globe';
+// Titik pandang awal: Indonesia. Ubah lewat ?lat=..&lon=..
+let lat=+(q.get('lat')??-5),lon=+(q.get('lon')??112);
+async function main(){
+ if(!gl){msg.textContent='Perangkat ini belum mendukung WebGL2. Coba Chrome versi terbaru.';return}
+ const prog=gl.createProgram();
+ for(const [type,src] of [[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,FS]]){
+  const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));
+  gl.attachShader(prog,s);
+ }
+ gl.linkProgram(prog);gl.useProgram(prog);
+ const U=n=>gl.getUniformLocation(prog,n);
+ const max=gl.getParameter(gl.MAX_TEXTURE_SIZE);
+ const af=gl.getExtension('EXT_texture_filter_anisotropic');
+ // Ponsel dengan RAM kecil dibatasi 4K agar tidak crash. Paksa lewat ?res=8k atau ?res=4k
+ const res=q.get('res');
+ const cap=Math.min(max,res==='8k'?8192:res==='4k'||(navigator.deviceMemory||4)<8?4096:8192);
+ const texs={};
+ function upload(name,unit,img){
+  if(img.width>cap){
+   const k=cap/img.width,cv=document.createElement('canvas');
+   cv.width=img.width*k;cv.height=img.height*k;
+   cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
+   img=cv;
+  }
+  gl.activeTexture(gl.TEXTURE0+unit);
+  if(texs[name])gl.deleteTexture(texs[name]);
+  gl.bindTexture(gl.TEXTURE_2D,texs[name]=gl.createTexture());
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  if(af)gl.texParameterf(gl.TEXTURE_2D,af.TEXTURE_MAX_ANISOTROPY_EXT,8);
+  gl.uniform1i(U(name),unit);
+ }
+ await Promise.all(Object.entries(MAPS).map(async([name,list],unit)=>upload(name,unit,await first(list))));
+ // Awan real-time (diperbarui sumbernya tiap 3 jam), cadangan lokal bila offline
+ const size=cap>=8192?'8192x4096':'4096x2048';
+ const liveClouds=()=>load(LIVE+size+'/clouds.jpg?t='+Math.floor(Date.now()/108e5));
+ upload('cloudT',3,await liveClouds().catch(()=>load('textures/earth_clouds.jpg')));
+ msg.remove();
+ function draw(){
+  const k=Math.min(devicePixelRatio||1,3840/Math.max(c.clientWidth,c.clientHeight));
+  const w=Math.round(c.clientWidth*k),h=Math.round(c.clientHeight*k);
+  if(c.width!==w||c.height!==h){c.width=w;c.height=h}
+  gl.viewport(0,0,w,h);
+  const now=q.get('time')?new Date(q.get('time')):new Date();
+  const fov=Math.tan(35*rad);
+  const la=globe?lat:lat-22,N=vec(la,lon),north=vec(la+90,lon);
+  let D,tilt;
+  if(globe){D=1/Math.sin(Math.atan(.88*fov*Math.min(w/h,1)));tilt=0}
+  else{D=1.85;tilt=Math.asin(1/D)-Math.atan(.28*fov)}
+  const fw=mix(N,-Math.cos(tilt),north,Math.sin(tilt));
+  let up=mix(north,Math.cos(tilt),N,Math.sin(tilt));
+  let rt=[fw[1]*up[2]-fw[2]*up[1],fw[2]*up[0]-fw[0]*up[2],fw[0]*up[1]-fw[1]*up[0]];
+  const roll=globe?0:-.2,cr=Math.cos(roll),sr=Math.sin(roll);
+  [rt,up]=[mix(rt,cr,up,sr),mix(up,cr,rt,-sr)];
+  gl.uniform2f(U('res'),w,h);gl.uniform1f(U('fov'),fov);
+  gl.uniform3fv(U('eye'),N.map(v=>v*D));gl.uniform3fv(U('fw'),fw);
+  gl.uniform3fv(U('rt'),rt);gl.uniform3fv(U('up'),up);gl.uniform3fv(U('sun'),sunDir(now));
+  gl.drawArrays(gl.TRIANGLES,0,3);
+ }
+ let queued=false;
+ setInterval(()=>liveClouds().then(i=>{upload('cloudT',3,i);draw()}).catch(()=>{}),18e5);
+ const redraw=()=>{if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;draw()})}};
+ let p=null,lastTap=0;
+ c.onpointerdown=e=>{
+  p=[e.clientX,e.clientY];
+  if(e.timeStamp-lastTap<300){globe=!globe;redraw()}
+  lastTap=e.timeStamp;
+ };
+ c.onpointermove=e=>{
+  if(!p)return;
+  lon-=(e.clientX-p[0])*.25;
+  lat=Math.max(-60,Math.min(60,lat+(e.clientY-p[1])*.2));
+  p=[e.clientX,e.clientY];redraw();
+ };
+ c.onpointerup=c.onpointercancel=()=>p=null;
+ addEventListener('resize',redraw);
+ document.addEventListener('visibilitychange',redraw);
+ setInterval(()=>{if(!document.hidden)redraw()},1000); // hemat baterai
+ redraw();
+}
+main().catch(e=>{console.error(e);msg.textContent='Bumi gagal dimuat. Periksa folder textures dan koneksi, lalu muat ulang.'});
+</script>
+</body>
+</html>
