@@ -9,10 +9,13 @@
 html,body{margin:0;height:100%;overflow:hidden;background:#000}
 canvas{display:block;width:100vw;height:100vh;height:100dvh;touch-action:none}
 p{position:fixed;left:16px;right:16px;bottom:24px;color:#fff;font:14px system-ui,sans-serif;text-align:center}
+#pin{position:fixed;left:50%;top:50%;top:50dvh;width:10px;height:10px;margin:-7px;border:2px solid #fff;border-radius:50%;background:#30d158;box-shadow:0 0 8px #30d158;pointer-events:none}
+#pin[hidden]{display:none}
 </style>
 </head>
 <body>
 <canvas id="c" aria-label="Bumi dengan siang dan malam sesuai waktu nyata"></canvas>
+<i id="pin" hidden aria-label="Lokasi Anda"></i>
 <p id="m" role="status">Memuat bumi…</p>
 <script>
 const c=document.getElementById('c'),msg=document.getElementById('m');
@@ -110,7 +113,9 @@ const globe=q.get('mode')!=='orbit';
 let lat=+(q.get('lat')??-5),lon=+(q.get('lon')??112);
 // Ikuti lokasi pengguna, kecuali lat/lon diisi di URL. Posisi terakhir disimpan di perangkat saja.
 const auto=!q.has('lat')&&!q.has('lon');
-if(auto)try{const s=JSON.parse(localStorage.getItem('bumi-pos'));if(s)[lat,lon]=s}catch(e){}
+// Titik hijau hanya tampil bila lokasi diketahui (GPS atau ?lat&lon)
+let known=q.has('lat')&&q.has('lon');
+if(auto)try{const s=JSON.parse(localStorage.getItem('bumi-pos'));if(s){[lat,lon]=s;known=true}}catch(e){}
 function locate(done){
  if(!auto||!navigator.geolocation)return;
  navigator.geolocation.getCurrentPosition(p=>{
@@ -118,7 +123,7 @@ function locate(done){
   [lat,lon]=[p.coords.latitude,p.coords.longitude].map(v=>Math.round(v*10)/10);
   lat=Math.max(-60,Math.min(60,lat));
   try{localStorage.setItem('bumi-pos',JSON.stringify([lat,lon]))}catch(e){}
-  done();
+  known=true;done();
  },()=>{},{enableHighAccuracy:false,maximumAge:36e5,timeout:2e4});
 }
 // Kutub utara ekliptika dalam koordinat bumi saat ini. Dipakai sebagai arah "atas",
@@ -193,6 +198,8 @@ async function main(){
   gl.uniform3fv(U('eye'),N.map(v=>v*D));gl.uniform3fv(U('fw'),fw);
   gl.uniform3fv(U('rt'),rt);gl.uniform3fv(U('up'),up);gl.uniform3fv(U('sun'),sunDir(now));
   gl.drawArrays(gl.TRIANGLES,0,3);
+  // Kamera menghadap tepat ke lokasi, jadi titiknya selalu di tengah layar
+  document.getElementById('pin').hidden=!(globe&&known);
  }
  let queued=false;
  setInterval(()=>liveClouds().then(i=>{upload('cloudT',3,i);draw()}).catch(()=>{}),18e5);
