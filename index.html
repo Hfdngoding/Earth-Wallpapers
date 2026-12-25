@@ -104,6 +104,11 @@ void main(){
   vec3 ac=mix(vec3(1.,.35,.12),vec3(.16,.45,1.),smoothstep(-.02,.28,mu));
   col+=ac*glow*smoothstep(-.2,.2,mu)*.9;
  }
+ // airglow: garis hijau tipis sekitar 95 km di atas permukaan, hanya sisi malam
+ if(b<0.){
+  float g=(r-1.015)/.0017,night=1.-smoothstep(-.2,.12,dot(normalize(near),sun));
+  col+=vec3(.022,.12,.045)*exp(-g*g)*night;
+ }
  col=1.-exp(-col*1.35);
  o=vec4(pow(col,vec3(1./2.2))+(hash(gl_FragCoord.xy)-.5)/255.,1);
 }`;
