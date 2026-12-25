@@ -25,7 +25,7 @@ void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-
 const FS=`#version 300 es
 precision highp float;
 uniform vec2 res;uniform vec3 eye,fw,rt,up,sun;uniform float fov;
-uniform sampler2D dayT,nightT,cloudT,waterT,reliefT;uniform float hasRelief;out vec4 o;
+uniform sampler2D dayT,nightT,cloudT,waterT,reliefT;uniform float hasRelief,iss;out vec4 o;
 const float PI=3.14159265;
 float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
 vec2 uvOf(vec3 n){
@@ -77,18 +77,28 @@ void main(){
   surf+=vec3(5.,3.2,1.3)*lamp*dark*(1.-cl*.8);
   col=mix(surf,dusk*(diff*1.15+.003*lit),cl*.42);
   float haze=.03+.22*pow(1.-max(dot(n,-d),0.),1.6);
-  col=mix(col,vec3(.22,.38,.66)*diff,haze*lit);
+  col=mix(col,vec3(.22,.38,.66)*diff,haze*lit*(1.-.75*iss));
   // kabut atmosfer tipis di sekitar garis senja
   float band=exp(-pow((mu-.03)/.11,2.));
-  col+=mix(vec3(.015,.006,.004),vec3(.013,.015,.022),smoothstep(-.02,.16,mu))*band;
+  col+=mix(vec3(.015,.006,.004),vec3(.013,.015,.022),smoothstep(-.02,.16,mu))*band*(1.-.8*iss);
   float rim=pow(1.-max(dot(n,-d),0.),3.);
-  col=mix(col,vec3(.18,.4,.95)*(lit*.9+.001),rim*.85);
+  col=mix(col,vec3(.18,.4,.95)*(lit*.9+.001),rim*.85*(1.-.55*iss));
  }else{
   vec2 g=floor(gl_FragCoord.xy/2.);
-  col=vec3(step(.9990,hash(g))*hash(g+7.)*.35);
+  col=(1.-iss)*vec3(step(.9990,hash(g))*hash(g+7.)*.35);
  }
  // atmosfer di tepi planet
- if(b<0.){
+ if(b<0.&&iss>.5){
+  // atmosfer berlapis seperti dilihat dari ISS: jingga, putih, biru, lalu hitam
+  float a=r-1.,mu=dot(normalize(near),sun);
+  float k=max(a,0.);
+  vec3 low=mix(vec3(1.,.27,.05),vec3(.75,.85,1.),smoothstep(.02,.3,mu));
+  vec3 mid=mix(vec3(1.,.72,.42),vec3(.3,.6,1.),smoothstep(-.02,.2,mu));
+  vec3 ac=mix(low,mid,smoothstep(.0008,.003,k));
+  ac=mix(ac,vec3(.05,.2,.75),smoothstep(.003,.008,k));
+  float glow=a>0.?exp(-a/.0045):exp(a/.0012);
+  col+=ac*glow*smoothstep(-.18,.12,mu)*1.15;
+ }else if(b<0.){
   float a=r-1.,mu=dot(normalize(near),sun);
   float glow=a>0.?exp(-a/.012):exp(a/.004);
   vec3 ac=mix(vec3(1.,.35,.12),vec3(.16,.45,1.),smoothstep(-.02,.28,mu));
@@ -121,7 +131,7 @@ function sunDir(date){
  return vec(dec,-15*(h-12+eot/60));
 }
 const q=new URLSearchParams(location.search);
-const globe=q.get('mode')!=='orbit';
+const iss=q.get('mode')==='iss',globe=!iss&&q.get('mode')!=='orbit';
 // Titik pandang awal: Indonesia. Ubah lewat ?lat=..&lon=..
 let lat=+(q.get('lat')??-5),lon=+(q.get('lon')??112);
 // Ikuti lokasi pengguna, kecuali lat/lon diisi di URL. Posisi terakhir disimpan di perangkat saja.
@@ -197,14 +207,15 @@ async function main(){
   gl.viewport(0,0,w,h);
   const now=q.get('time')?new Date(q.get('time')):new Date();
   const fov=Math.tan(35*rad);
-  const la=globe?lat:lat-22,N=vec(la,lon),north=vec(la+90,lon);
+  const la=globe?lat:iss?lat-7:lat-22,N=vec(la,lon),north=vec(la+90,lon);
   let D,tilt;
   if(globe){D=1/Math.sin(Math.atan(.88*fov*Math.min(w/h,1)));tilt=0}
+  else if(iss){D=1+420/6371;tilt=Math.asin(1/D)-Math.atan(.3*fov)} // tinggi orbit ISS
   else{D=1.85;tilt=Math.asin(1/D)-Math.atan(.28*fov)}
   const fw=mix(N,-Math.cos(tilt),north,Math.sin(tilt));
   let up=mix(north,Math.cos(tilt),N,Math.sin(tilt));
   let rt=[fw[1]*up[2]-fw[2]*up[1],fw[2]*up[0]-fw[0]*up[2],fw[0]*up[1]-fw[1]*up[0]];
-  let roll=-.2;
+  let roll=iss?-.08:-.2;
   if(globe){
    const e=eclipticPole(now),dot=a=>a[0]*e[0]+a[1]*e[1]+a[2]*e[2];
    roll=Math.atan2(-dot(rt),dot(up));
@@ -214,6 +225,7 @@ async function main(){
   gl.uniform2f(U('res'),w,h);gl.uniform1f(U('fov'),fov);
   gl.uniform3fv(U('eye'),N.map(v=>v*D));gl.uniform3fv(U('fw'),fw);
   gl.uniform3fv(U('rt'),rt);gl.uniform3fv(U('up'),up);gl.uniform3fv(U('sun'),sunDir(now));
+  gl.uniform1f(U('iss'),iss?1:0);
   gl.drawArrays(gl.TRIANGLES,0,3);
   // Kamera menghadap tepat ke lokasi, jadi titiknya selalu di tengah layar
   document.getElementById('pin').hidden=!(globe&&known);
