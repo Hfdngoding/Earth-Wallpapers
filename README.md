@@ -1,20 +1,41 @@
-# Bumi Real-Time
+# Earth Wallpapers: Real-Time Earth
 
-Wallpaper bumi 3D (WebGL2) dengan siang dan malam mengikuti waktu nyata.
+A WebGL2 3D Earth wallpaper whose day and night follow the real time.
 
-## Upload ke GitHub Pages
-1. Buat repository baru, lalu upload `index.html`, `README.md`, dan folder `textures`.
-2. Buka Settings > Pages > Deploy from a branch > `main` / root.
+**Live demo:** https://hfdngoding.github.io/Earth-Wallpapers/
 
-## Kontrol
-- Geser untuk memutar, ketuk dua kali untuk ganti tampilan orbit atau bola penuh.
-- Parameter URL: `?mode=globe`, `?lat=-7&lon=110`.
+## Features
+- Real-time sunlight: day, night, twilight glow and city lights
+- Axial tilt shown relative to Earth's orbital plane
+- Live clouds, updated by the source every 3 hours, with a local fallback
+- Thin atmospheric haze and ocean sun glint
+- Centers on your location with a green dot (if permission is granted)
+- Static full-globe view, redrawn once per second to save battery
 
-## Sumber gambar
-- Siang: NASA Blue Marble Next Generation, Januari 2004 (5400x2700)
-- Malam: NASA Black Marble 2016 (8192x4096)
-- Berkas NASA diambil dari github.com/vvanhee/earth-wallpaper
-- Awan real-time: github.com/matteason/live-cloud-maps, diperbarui tiap 3 jam. Contains modified EUMETSAT data
-- Peta laut dan awan cadangan: contoh three.js
+## URL parameters
+| Parameter | Description |
+| --- | --- |
+| `?lat=-7&lon=110.4` | Set the location manually (no GPS permission needed) |
+| `?mode=orbit` | Close-up orbit view (no location dot) |
+| `?time=2026-12-24T23:00:00Z` | Preview a specific time |
+| `?res=4k` / `?res=8k` | Force texture resolution |
 
-Resolusi tekstur 8K dipakai bila ponsel sanggup, selain itu 4K. Paksa dengan `?res=8k` atau `?res=4k`.
+Combine parameters with `&`, for example `?lat=-7&lon=110.4&res=4k`.
+
+## Location and privacy
+Your position is rounded to one decimal place (about 11 km) and stored only in your browser. Without permission, the view defaults to Indonesia and no dot is shown.
+
+## Deploy to GitHub Pages
+1. Upload `index.html`, `README.md` and these images, either next to `index.html` or in a `textures` folder:
+   - `blue-marble.jpg`
+   - `black-marble.jpg`
+   - `earth_specular_2048.jpg`
+   - `earth_clouds.jpg`
+2. Go to **Settings > Pages > Deploy from a branch** and select `main` / root.
+
+## Credits
+- Day: NASA Blue Marble Next Generation
+- Night: NASA Black Marble 2016
+- NASA files obtained from [vvanhee/earth-wallpaper](https://github.com/vvanhee/earth-wallpaper)
+- Live clouds: [matteason/live-cloud-maps](https://github.com/matteason/live-cloud-maps). Contains modified EUMETSAT data
+- Water map and fallback clouds: [three.js](https://github.com/mrdoob/three.js) examples
