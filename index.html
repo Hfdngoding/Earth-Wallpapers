@@ -33,7 +33,7 @@ vec2 uvOf(vec3 n){
  if(fwidth(u2)<fwidth(u)-1e-4)u=u2;
  return vec2(u,.5-asin(clamp(n.y,-1.,1.))/PI);
 }
-float cloud(vec2 uv){return pow(smoothstep(.1,.95,texture(cloudT,uv).r),1.25);}
+float cloud(vec2 uv){return pow(smoothstep(.18,1.05,texture(cloudT,uv).r),1.4);}
 void main(){
  vec2 p=(gl_FragCoord.xy*2.-res)/res.y*fov;
  vec3 d=normalize(fw+rt*p.x+up*p.y);
@@ -55,7 +55,7 @@ void main(){
   float mu=dot(n,sun),lit=smoothstep(-.08,.25,mu),diff=max(mu,0.)*max(mu,0.)/(max(mu,0.)+.1);
   vec3 dusk=mix(vec3(1.,.42,.16),vec3(1.),smoothstep(0.,.35,mu));
   vec3 surf=mix(day,day*vec3(.55,.75,1.1),water);
-  surf*=(diff*1.5+.015*lit)*dusk*(1.-shade*.3);
+  surf*=(diff*1.5+.015*lit)*dusk*(1.-shade*.15);
   // kilau matahari di laut dengan riak halus
   vec3 wave=vec3(sin(n.y*900.+n.z*430.),sin(n.z*800.+n.x*510.),sin(n.x*850.+n.y*470.));
   vec3 wn=normalize(n+wave*.0006);
@@ -65,7 +65,7 @@ void main(){
   float dark=1.-smoothstep(-.15,.08,mu);
   float lamp=pow(max(night.r-.025,0.),.8);
   surf+=vec3(5.,3.2,1.3)*lamp*dark*(1.-cl*.8);
-  col=mix(surf,dusk*(diff*1.15+.003*lit),cl*.68);
+  col=mix(surf,dusk*(diff*1.15+.003*lit),cl*.42);
   float haze=.03+.22*pow(1.-max(dot(n,-d),0.),1.6);
   col=mix(col,vec3(.22,.38,.66)*diff,haze*lit);
   float rim=pow(1.-max(dot(n,-d),0.),3.);
