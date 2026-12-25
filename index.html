@@ -25,7 +25,7 @@ void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-
 const FS=`#version 300 es
 precision highp float;
 uniform vec2 res;uniform vec3 eye,fw,rt,up,sun;uniform float fov;
-uniform sampler2D dayT,nightT,cloudT,waterT;out vec4 o;
+uniform sampler2D dayT,nightT,cloudT,waterT,reliefT;uniform float hasRelief;out vec4 o;
 const float PI=3.14159265;
 float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
 vec2 uvOf(vec3 n){
@@ -50,12 +50,22 @@ void main(){
  vec3 sl=sun-n*dot(sun,n);
  vec2 off=vec2(dot(sl,normalize(vec3(n.z,0,-n.x)))/6.28,-sl.y/3.14)*.006;
  float shade=cloud(uv+off);
+ // relief: peta normal bila tersedia, kalau tidak diperkirakan dari terang-gelap peta siang
+ vec2 px=1./vec2(textureSize(dayT,0))*2.;
+ vec3 lum=vec3(.3,.6,.1);
+ vec2 bump=-vec2(dot(texture(dayT,uv+vec2(px.x,0)).rgb-texture(dayT,uv-vec2(px.x,0)).rgb,lum),
+                 dot(texture(dayT,uv-vec2(0,px.y)).rgb-texture(dayT,uv+vec2(0,px.y)).rgb,lum))*5.;
+ vec2 nm=texture(reliefT,uv).xy*2.-1.;
+ bump=mix(bump,nm*1.6,hasRelief)*(1.-water);
+ vec3 east=normalize(vec3(n.z,0,-n.x)),nr=normalize(n+east*bump.x+cross(n,east)*bump.y);
  vec3 col=vec3(0);
  if(h>0.&&b<0.){
   float mu=dot(n,sun),lit=smoothstep(-.08,.25,mu),diff=max(mu,0.)*max(mu,0.)/(max(mu,0.)+.1);
   vec3 dusk=mix(vec3(1.,.42,.16),vec3(1.),smoothstep(0.,.35,mu));
   vec3 surf=mix(day,day*vec3(.55,.75,1.1),water);
   surf*=(diff*1.5+.015*lit)*dusk*(1.-shade*.15);
+  float low=smoothstep(-.03,.08,mu)*(1.-.75*smoothstep(.2,.75,mu));
+  surf*=mix(1.,clamp(1.+(dot(nr,sun)-mu)*3.5,.2,2.2),low);
   // kilau matahari di laut dengan riak halus
   vec3 wave=vec3(sin(n.y*900.+n.z*430.),sin(n.z*800.+n.x*510.),sin(n.x*850.+n.y*470.));
   vec3 wn=normalize(n+wave*.0006);
@@ -68,6 +78,9 @@ void main(){
   col=mix(surf,dusk*(diff*1.15+.003*lit),cl*.42);
   float haze=.03+.22*pow(1.-max(dot(n,-d),0.),1.6);
   col=mix(col,vec3(.22,.38,.66)*diff,haze*lit);
+  // kabut atmosfer tipis di sekitar garis senja
+  float band=exp(-pow((mu-.03)/.11,2.));
+  col+=mix(vec3(.015,.006,.004),vec3(.013,.015,.022),smoothstep(-.02,.16,mu))*band;
   float rim=pow(1.-max(dot(n,-d),0.),3.);
   col=mix(col,vec3(.18,.4,.95)*(lit*.9+.001),rim*.85);
  }else{
@@ -172,6 +185,10 @@ async function main(){
  const size=cap>=8192?'8192x4096':'4096x2048';
  const liveClouds=()=>load(LIVE+size+'/clouds.jpg?t='+Math.floor(Date.now()/108e5));
  upload('cloudT',3,await liveClouds().catch(()=>first(['textures/earth_clouds.jpg','earth_clouds.jpg'])));
+ // Peta normal untuk relief (opsional, tanpa ini dipakai perkiraan)
+ gl.uniform1i(U('reliefT'),4);
+ first(['textures/earth_normal_2048.jpg','earth_normal_2048.jpg',THREE+'earth_normal_2048.jpg'])
+  .then(i=>{upload('reliefT',4,i);gl.uniform1f(U('hasRelief'),1)}).catch(()=>{});
  msg.remove();
  function draw(){
   const k=Math.min(devicePixelRatio||1,3840/Math.max(c.clientWidth,c.clientHeight));
