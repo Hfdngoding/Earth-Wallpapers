@@ -127,13 +127,17 @@ async function first(list){
 const rad=Math.PI/180;
 const vec=(la,lo)=>[Math.cos(la*rad)*Math.sin(lo*rad),Math.sin(la*rad),Math.cos(la*rad)*Math.cos(lo*rad)];
 const mix=(a,x,b,y)=>a.map((v,i)=>v*x+b[i]*y);
+// Posisi matahari: rumus pendekatan U.S. Naval Observatory (ketelitian sekitar 1 menit busur).
+// Dihitung di perangkat dari jam HP, tanpa internet.
 function sunDir(date){
- const n=(date-Date.UTC(date.getUTCFullYear(),0,0))/864e5;
- const B=2*Math.PI*(n-81)/364;
- const eot=9.87*Math.sin(2*B)-7.53*Math.cos(B)-1.5*Math.sin(B); // menit
- const dec=-23.44*Math.cos(2*Math.PI*(n+10)/365);
- const h=date.getUTCHours()+date.getUTCMinutes()/60+date.getUTCSeconds()/3600;
- return vec(dec,-15*(h-12+eot/60));
+ const d=(date-Date.UTC(2000,0,1,12))/864e5;
+ const g=(357.529+.98560028*d)*rad;
+ const L=(280.459+.98564736*d+1.915*Math.sin(g)+.020*Math.sin(2*g))*rad;
+ const e=(23.439-.00000036*d)*rad;
+ const ra=Math.atan2(Math.cos(e)*Math.sin(L),Math.cos(L))/rad;
+ const dec=Math.asin(Math.sin(e)*Math.sin(L))/rad;
+ const gmst=280.46061837+360.98564736629*d;
+ return vec(dec,(ra-gmst)%360);
 }
 const q=new URLSearchParams(location.search);
 const iss=q.get('mode')==='iss',globe=!iss&&q.get('mode')!=='orbit';
