@@ -16,7 +16,7 @@ p{position:fixed;left:16px;right:16px;bottom:24px;color:#fff;font:14px system-ui
 <body>
 <canvas id="c" aria-label="Bumi dengan siang dan malam sesuai waktu nyata"></canvas>
 <i id="pin" hidden aria-label="Lokasi Anda"></i>
-<p id="m" role="status">Memuat bumi…</p>
+<p id="m" role="status"></p>
 <script>
 const c=document.getElementById('c'),msg=document.getElementById('m');
 const gl=c.getContext('webgl2',{antialias:false,powerPreference:'low-power'});
@@ -223,29 +223,43 @@ async function main(){
   gl.uniform1i(U(name),unit);
  }
  await Promise.all(Object.entries(MAPS).map(async([name,list],unit)=>upload(name,unit,await first(list))));
- // Awan real-time (diperbarui sumbernya tiap 3 jam), cadangan lokal bila offline
+ // Awan: tampilkan simpanan terakhir seketika, perbarui diam-diam saat ada koneksi
  const size=cap>=8192?'8192x4096':'4096x2048';
- const baseClouds=()=>load(LIVE+size+'/clouds.jpg?t='+Math.floor(Date.now()/108e5));
- // ?awan=nasa : wilayah Asia-Pasifik memakai inframerah Himawari (NASA GIBS, tiap 10 menit)
- const liveClouds=()=>baseClouds().then(b=>q.get('awan')==='nasa'?himawari(b).catch(e=>{console.warn(e);return b}):b);
- upload('cloudT',3,await liveClouds().catch(()=>first(['textures/earth_clouds.jpg','earth_clouds.jpg'])));
+ const nasa=q.get('awan')==='nasa';
+ const CLOUD=LIVE+size+'/clouds.jpg';
+ const KEY=CLOUD+(nasa?'?awan=nasa':'');
+ const fromBlob=async blob=>{const u=URL.createObjectURL(blob);try{return await load(u)}finally{URL.revokeObjectURL(u)}};
+ async function savedClouds(){
+  const hit=await (await caches.open('bumi-awan')).match(KEY);
+  if(!hit)throw new Error('belum ada simpanan awan');
+  return fromBlob(await hit.blob());
+ }
+ const blank=document.createElement('canvas');blank.width=2;blank.height=1;
+ upload('cloudT',3,await savedClouds()
+  .catch(()=>first(['textures/earth_clouds.jpg','earth_clouds.jpg']))
+  .catch(()=>blank));
  // Peta normal untuk relief (opsional, tanpa ini dipakai perkiraan)
  gl.uniform1i(U('reliefT'),4);
  first(['textures/earth_normal_2048.jpg','earth_normal_2048.jpg',THREE+'earth_normal_2048.jpg'])
   .then(i=>{upload('reliefT',4,i);gl.uniform1f(U('hasRelief'),1)}).catch(()=>{});
  msg.remove();
+ // animasi zoom: p berjalan dari 0 (jauh) ke 1 (posisi normal)
+ const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ let p=still?1:0,anim=0;
  function draw(){
   const k=Math.min(devicePixelRatio||1,3840/Math.max(c.clientWidth,c.clientHeight));
-  const w=Math.round(c.clientWidth*k),h=Math.round(c.clientHeight*k);
+  const sharp=p<1?.6:1;
+  const w=Math.round(c.clientWidth*k*sharp),h=Math.round(c.clientHeight*k*sharp);
   if(c.width!==w||c.height!==h){c.width=w;c.height=h}
   gl.viewport(0,0,w,h);
   const now=q.get('time')?new Date(q.get('time')):new Date();
   const fov=Math.tan(35*rad);
   const la=globe?lat:iss?lat-7:lat-22,N=vec(la,lon),north=vec(la+90,lon);
   let D,tilt;
-  if(globe){D=1/Math.sin(Math.atan(.88*fov*Math.min(w/h,1)));tilt=0}
-  else if(iss){D=1+420/6371;tilt=Math.asin(1/D)-Math.atan(.3*fov)} // tinggi orbit ISS
-  else{D=1.85;tilt=Math.asin(1/D)-Math.atan(.28*fov)}
+  const far=1+1.8*Math.pow(1-p,3); // melambat di akhir
+  if(globe){D=far/Math.sin(Math.atan(.88*fov*Math.min(w/h,1)));tilt=0}
+  else if(iss){D=1+420/6371*far*far;tilt=Math.asin(1/D)-Math.atan(.3*fov)} // tinggi orbit ISS
+  else{D=1+.85*far;tilt=Math.asin(1/D)-Math.atan(.28*fov)}
   const fw=mix(N,-Math.cos(tilt),north,Math.sin(tilt));
   let up=mix(north,Math.cos(tilt),N,Math.sin(tilt));
   let rt=[fw[1]*up[2]-fw[2]*up[1],fw[2]*up[0]-fw[0]*up[2],fw[0]*up[1]-fw[1]*up[0]];
@@ -262,19 +276,61 @@ async function main(){
   gl.uniform1f(U('iss'),iss?1:0);
   gl.drawArrays(gl.TRIANGLES,0,3);
   // Kamera menghadap tepat ke lokasi, jadi titiknya selalu di tengah layar
-  document.getElementById('pin').hidden=!(globe&&known);
+  document.getElementById('pin').hidden=!(globe&&known&&p===1);
  }
  let queued=false;
- setInterval(()=>liveClouds().then(i=>{upload('cloudT',3,i);draw()}).catch(()=>{}),18e5);
+ let busy=false,done=-1;
+ // ?awan=nasa diperbarui tiap 30 menit, awan biasa tiap 3 jam
+ async function refreshClouds(){
+  const slot=Math.floor(Date.now()/(nasa?18e5:108e5));
+  if(busy||slot===done||!navigator.onLine||document.hidden)return;
+  busy=true;
+  try{
+   const r=await fetch(CLOUD+'?t='+Math.floor(Date.now()/108e5));
+   if(!r.ok)throw new Error('awan '+r.status);
+   let blob=await r.blob(),img=await fromBlob(blob);
+   if(nasa)try{
+    img=await himawari(img);
+    blob=await new Promise(ok=>img.toBlob(ok,'image/jpeg',.9));
+   }catch(e){console.warn(e)}
+   upload('cloudT',3,img);draw();done=slot;
+   try{await (await caches.open('bumi-awan')).put(KEY,new Response(blob))}catch(e){}
+  }catch(e){console.warn(e)}
+  finally{busy=false}
+ }
+ addEventListener('online',()=>{refreshClouds();locate(redraw)});
+ document.addEventListener('visibilitychange',refreshClouds);
+ setInterval(refreshClouds,3e5);
  const redraw=()=>{if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;draw()})}};
  addEventListener('resize',redraw);
- document.addEventListener('visibilitychange',redraw);
  setInterval(()=>{if(!document.hidden)redraw()},1000); // hemat baterai
- redraw();
+ function zoomIn(){
+  if(still)return redraw();
+  cancelAnimationFrame(anim);
+  let t0;p=0;
+  const step=t=>{
+   t0??=t;p=Math.min(1,(t-t0)/1800);draw();
+   if(p<1)anim=requestAnimationFrame(step);
+  };
+  anim=requestAnimationFrame(step);
+ }
+ // putar ulang tiap kali halaman muncul kembali (mis. setelah buka kunci)
+ document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden)return zoomIn();
+  cancelAnimationFrame(anim);
+  if(!still){p=0;draw()} // siapkan bingkai awal agar tidak berkedip
+ });
+ zoomIn();
  locate(redraw);
+ refreshClouds();
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)locate(redraw)});
 }
-main().catch(e=>{console.error(e);msg.textContent='Bumi gagal dimuat: '+e.message+'. Periksa file itu dan koneksi, lalu muat ulang.'});
+if('serviceWorker' in navigator){
+ navigator.serviceWorker.register('sw.js').catch(e=>console.warn(e));
+ // minta browser agar simpanan tidak mudah dihapus
+ navigator.storage?.persist?.().catch(()=>{});
+}
+main().catch(e=>{console.error(e);msg.textContent='Bumi gagal dimuat: '+e.message+'. Untuk pemakaian pertama, buka dengan internet lalu muat ulang.'});
 </script>
 </body>
 </html>
