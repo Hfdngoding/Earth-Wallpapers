@@ -7,9 +7,9 @@ A WebGL2 3D Earth wallpaper whose day and night follow the real time.
 ## Screenshots
 | Day | Twilight |
 | --- | --- |
-| ![Daytime view of Southeast Asia and Australia with the location dot](screenshots/day.jpg) | ![Day and night boundary with twilight glow](screenshots/twilight.jpg) |
+| ![Daytime view of Southeast Asia and Australia with the location dot](day.jpg) | ![Day and night boundary with twilight glow](twilight.jpg) |
 | **Night** | **Close-up city lights** |
-| ![Night side of Earth with city lights](screenshots/night.jpg) | ![Close-up of city lights across Java and Bali](screenshots/orbit.jpg) |
+| ![Night side of Earth with city lights](night.jpg) | ![Close-up of city lights across Java and Bali](orbit.jpg) |
 
 ## Features
 - Real-time sunlight: day, night, twilight glow and city lights
